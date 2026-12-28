@@ -6,7 +6,8 @@ on:
     branches: [homolog, main]
     paths:
       - terraform/**
-      - scripts/**
+      - scripts/provision.sh
+      - scripts/terraform-safe-apply.sh
       - .github/workflows/infraestrutura.yml
   workflow_dispatch:
 

@@ -7,3 +7,4 @@
 *_override.tf
 kubeconfig*
 .DS_Store
+.repos/

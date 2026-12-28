@@ -24,6 +24,65 @@ jobs:
           for script in scripts/*.sh; do bash -n "$script"; done
           bash scripts/test-provision.sh
 
+  migrations:
+    name: Migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Testar com Flyway em um PostgreSQL descartável
+        run: bash scripts/test-migrations.sh
+
+  # Uma migration pode quebrar a API: os testes dela rodam com o banco deste commit.
+  api:
+    name: Compatibilidade com a API
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      API_DIR: .repos/pos-fiap-oficina-mecanica
+      K8S_DIR: .repos/infra-oficina-k8s
+      DATABASE_URL: postgres://oficina:teste@localhost:5432/oficina?sslmode=disable
+      JWT_SECRET: chave-usada-somente-nos-testes-da-pipeline
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: oficina
+          POSTGRES_USER: oficina
+          POSTGRES_PASSWORD: teste
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oficina -d oficina"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Baixar a API e os scripts de deploy
+        run: |
+          bash scripts/buscar-repo.sh pos-fiap-oficina-mecanica
+          bash scripts/buscar-repo.sh infra-oficina-k8s
+      - name: Testar a criação dos bancos e os dados iniciais
+        run: bash scripts/test-dados-iniciais.sh
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: ${{ env.API_DIR }}/go.mod
+          cache-dependency-path: ${{ env.API_DIR }}/go.sum
+      - name: Preparar o banco
+        run: |
+          docker run --rm --network host -v "$PWD/db:/db:ro" postgres:16-alpine sh -ec '
+            for arquivo in /db/migrations/*.sql /db/seeds/V900__dados_iniciais.sql; do
+              psql -q -v ON_ERROR_STOP=1 -d "$1" -f "$arquivo"
+            done' -- "$DATABASE_URL"
+      - name: Executar os testes da API
+        working-directory: ${{ env.API_DIR }}
+        run: go test ./...
+
   terraform:
     name: Terraform
     runs-on: ubuntu-latest
